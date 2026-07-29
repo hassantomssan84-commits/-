@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:android_intent_plus/flag.dart';
+import '../services/backup_service.dart';
 import '../services/hijri_sync.dart';
 import '../services/notifications.dart';
 import '../services/startup_sync.dart' show refreshPrayerCache, pendingUpdate;
@@ -227,12 +228,126 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await Share.shareXFiles([XFile(file.path)],
           text: 'نسخة احتياطية من تطبيق أذكار الصباح والمساء — '
               'احتفظ بهذا الملف لاستعادة تقدمك وسلسلتك لاحقاً');
+      appState.markBackupShared();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('تعذّر إنشاء الملف: $e')));
       }
     }
+  }
+
+  /// النسخ التلقائية على الجهاز لا تنجو من إلغاء التثبيت — نُذكّر بالنسخة
+  /// الدائمة إن لم يُشارك المستخدم واحدة منذ مدة
+  String? _permanentBackupWarning() {
+    final age = appState.sharedBackupAgeDays;
+    if (age == null) {
+      return 'النسخ التلقائية تُحذف مع إلغاء تثبيت التطبيق. استخدم «مشاركة '
+          'نسخة احتياطية» مرة واحدة على الأقل لحفظ نسخة دائمة خارج الجهاز.';
+    }
+    if (age >= 30) {
+      return 'آخر نسخة دائمة حفظتها كانت قبل $age يوماً — يُستحسن تحديثها.';
+    }
+    return null;
+  }
+
+  String _formatBackupDate(DateTime d) =>
+      '${formatWeekday(d)} ${d.day}/${d.month} — '
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _showAutoBackups() async {
+    final backups = await BackupService.list();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: p.goldSoft)),
+          title: Text('النسخ المحفوظة',
+              style: TextStyle(color: p.gold, fontWeight: FontWeight.bold)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: backups.isEmpty
+                ? Text(
+                    'لا توجد نسخ بعد — تُنشأ أول نسخة تلقائياً عند فتح التطبيق.',
+                    style: TextStyle(color: p.ink2, fontSize: 13, height: 1.6))
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: backups.length,
+                    separatorBuilder: (_, __) => Divider(color: p.track, height: 1),
+                    itemBuilder: (_, i) {
+                      final b = backups[i];
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(_formatBackupDate(b.savedAt),
+                            style: TextStyle(color: p.ink, fontSize: 13)),
+                        subtitle: Text('${(b.bytes / 1024).toStringAsFixed(1)} ك.ب'
+                            '${i == 0 ? "  •  الأحدث" : ""}',
+                            style: TextStyle(color: p.ink2, fontSize: 11)),
+                        trailing: TextButton(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _confirmRestoreFile(b);
+                          },
+                          child: Text('استعادة',
+                              style: TextStyle(color: p.gold, fontSize: 12)),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('إغلاق', style: TextStyle(color: p.gold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// الاستعادة تكتب فوق كل التقدّم الحالي — تأكيد صريح قبلها
+  Future<void> _confirmRestoreFile(BackupFile backup) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: p.card,
+          title: Text('تأكيد الاستعادة',
+              style: TextStyle(color: p.ink, fontWeight: FontWeight.bold)),
+          content: Text(
+            'سيُستبدل تقدّمك الحالي بالكامل ببيانات نسخة '
+            '${_formatBackupDate(backup.savedAt)}.\n\nلا يمكن التراجع عن هذا.',
+            style: TextStyle(color: p.ink2, fontSize: 13, height: 1.7),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text('إلغاء', style: TextStyle(color: p.ink2))),
+            FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('استعادة')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final success = await BackupService.restore(backup.file);
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(success
+          ? 'تمت الاستعادة بنجاح ✓'
+          : 'تعذّرت الاستعادة — الملف تالف أو غير مكتمل'),
+    ));
   }
 
   Future<void> _testNow() async {
@@ -820,6 +935,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(color: p.ink2, fontSize: 12)),
           onTap: () => _restoreDialog(),
         ),
+        SwitchListTile(
+          secondary: Icon(Icons.backup_outlined, color: p.gold),
+          value: appState.autoBackupEnabled,
+          onChanged: (v) => setState(() => appState.setAutoBackupEnabled(v)),
+          activeColor: p.gold,
+          title: Text('نسخ احتياطي تلقائي', style: TextStyle(color: p.ink)),
+          subtitle: Text(
+              'لقطة يومية تُحفظ على الجهاز — يُحتفظ بآخر ${BackupService.keepCount} نسخ',
+              style: TextStyle(color: p.ink2, fontSize: 12)),
+        ),
+        if (appState.autoBackupEnabled)
+          ListTile(
+            leading: Icon(Icons.history, color: p.gold),
+            title: Text('النسخ المحفوظة على الجهاز',
+                style: TextStyle(color: p.ink)),
+            subtitle: Text('استعرضها واسترجع أيّها دون لصق نص',
+                style: TextStyle(color: p.ink2, fontSize: 12)),
+            trailing: Icon(Icons.arrow_back_ios, size: 14, color: p.ink2),
+            onTap: _showAutoBackups,
+          ),
+        // النسخ التلقائية تُحذف مع إلغاء التثبيت — التذكير هنا ليس زينة
+        if (_permanentBackupWarning() != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.info_outline, size: 15, color: p.gold),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(_permanentBackupWarning()!,
+                    style: TextStyle(color: p.ink2, fontSize: 11, height: 1.5)),
+              ),
+            ]),
+          ),
         const Divider(),
         ListTile(
           leading: Icon(Icons.nights_stay_outlined, color: p.gold),

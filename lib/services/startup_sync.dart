@@ -4,6 +4,7 @@
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../state/app_state.dart';
+import 'backup_service.dart';
 import 'fasting_reminders.dart';
 import 'hijri_sync.dart';
 import 'notifications.dart';
@@ -29,6 +30,15 @@ Future<UpdateInfo?> pendingUpdate({bool force = false}) async {
     return null; // إصدار سبق أن اختار المستخدم تخطّيه
   }
   return info;
+}
+
+/// يأخذ لقطة احتياطية يومية بصمت — تحمي من فساد البيانات أو مسحها بالخطأ
+Future<void> maybeAutoBackup() async {
+  try {
+    if (!appState.shouldAutoBackup) return;
+    final file = await BackupService.createSnapshot();
+    if (file != null) appState.markAutoBackedUp();
+  } catch (_) {/* فشل النسخ لا يعطّل التطبيق */}
 }
 
 /// يزامن التاريخ الهجري الرسمي عند الحاجة (يوم ٢٩/٣٠ أو أول تفعيل) بصمت

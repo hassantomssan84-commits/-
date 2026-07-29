@@ -36,6 +36,7 @@ Future<void> main() async {
   // التنبيهات تُجهَّز في الخلفية بعد فتح التطبيق، وأي خطأ فيها لا يوقفه
   unawaited(setupNotifications());
   unawaited(maybeSyncHijri());
+  unawaited(maybeAutoBackup());
 }
 
 

@@ -110,6 +110,11 @@ class AppState extends ChangeNotifier {
   String? lastUpdateCheck;            // مفتاح يوم آخر فحص (YYYY-MM-DD)
   String  skippedUpdateVersion = '';  // إصدار اختار المستخدم تخطّيه
 
+  // ── النسخ الاحتياطي التلقائي ─────────────────────────────────
+  bool    autoBackupEnabled = true;   // لقطة يومية تُحفظ على الجهاز
+  String? lastAutoBackup;             // مفتاح يوم آخر لقطة تلقائية
+  String? lastSharedBackup;           // مفتاح يوم آخر نسخة شاركها المستخدم
+
   int  tab      = 0;
   bool get isMorning => tab == 0;
 
@@ -280,6 +285,9 @@ class AppState extends ChangeNotifier {
       updateCheckEnabled = s['updateCheckEnabled'] ?? true;
       lastUpdateCheck = s['lastUpdateCheck'];
       skippedUpdateVersion = s['skippedUpdateVersion'] ?? '';
+      autoBackupEnabled = s['autoBackupEnabled'] ?? true;
+      lastAutoBackup = s['lastAutoBackup'];
+      lastSharedBackup = s['lastSharedBackup'];
     } catch (_) {}
   }
 
@@ -417,6 +425,9 @@ class AppState extends ChangeNotifier {
       'updateCheckEnabled': updateCheckEnabled,
       'lastUpdateCheck': lastUpdateCheck,
       'skippedUpdateVersion': skippedUpdateVersion,
+      'autoBackupEnabled': autoBackupEnabled,
+      'lastAutoBackup': lastAutoBackup,
+      'lastSharedBackup': lastSharedBackup,
     });
   }
 
@@ -819,6 +830,38 @@ class AppState extends ChangeNotifier {
     updateCheckEnabled = v;
     save();
     notifyListeners();
+  }
+
+  /// لقطة واحدة يومياً تكفي — الحالة لا تتغيّر بما يستحق أكثر من ذلك
+  bool get shouldAutoBackup =>
+      autoBackupEnabled && lastAutoBackup != _todayKey();
+
+  void markAutoBackedUp() {
+    lastAutoBackup = _todayKey();
+    save();
+    notifyListeners();
+  }
+
+  void setAutoBackupEnabled(bool v) {
+    autoBackupEnabled = v;
+    save();
+    notifyListeners();
+  }
+
+  void markBackupShared() {
+    lastSharedBackup = _todayKey();
+    save();
+    notifyListeners();
+  }
+
+  /// كم يوماً مضى منذ آخر نسخة شاركها المستخدم وحفظها خارج الجهاز — null إن
+  /// لم يفعل قط. النسخ التلقائية تُحذف مع إلغاء التثبيت، فهذه وحدها الدائمة.
+  int? get sharedBackupAgeDays {
+    if (lastSharedBackup == null) return null;
+    final then = DateTime.tryParse(lastSharedBackup!);
+    if (then == null) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day).difference(then).inDays;
   }
 
   /// إعدادات تذكير الصيام المستحب
