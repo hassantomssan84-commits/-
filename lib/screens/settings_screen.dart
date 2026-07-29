@@ -7,9 +7,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:android_intent_plus/flag.dart';
 import '../data/adhkar_data.dart';
-import '../main.dart' show appState, Palette, treeStageEmoji;
+import '../main.dart' show appState, Palette, treeStageEmoji, refreshPrayerCache;
 import '../services/notifications.dart';
-import '../services/prayer_times.dart';
 import '../services/hijri_sync.dart';
 import '../state/app_state.dart';
 import '../utils/hijri.dart';
@@ -68,22 +67,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
       return;
     }
+    // نثبّت المدينة في الحالة أولاً لأن المزامنة تقرأ منها لا من حقول النص
+    appState.setPrayerSync(city: city, country: country);
     setState(() { _prayerSyncMsg = 'جارٍ المزامنة...'; });
-    final res = await PrayerTimesService.fetchByCity(city, country);
+    final error = await refreshPrayerCache();
     if (!mounted) return;
-    if (res.ok && res.fajr != null && res.asr != null) {
-      appState.applyPrayerTimes(res.fajr!, res.asr!, res.isha);
+    if (error == null) {
       await _reschedule();
+      if (!mounted) return;
       setState(() {
         _prayerSyncOk = true;
-        _prayerSyncMsg = 'تمت المزامنة ✓ الصباح ${appState.timeM} (الفجر ${res.fajr}) — المساء ${appState.timeE} (العصر ${res.asr})';
+        _prayerSyncMsg = 'تمت المزامنة ✓ الصباح ${appState.timeM} — '
+            'المساء ${appState.timeE} (أوقات ${appState.prayerCacheDaysAhead} يوماً محفوظة للعمل دون إنترنت)';
       });
     } else {
       setState(() {
         _prayerSyncOk = false;
-        _prayerSyncMsg = res.error ?? 'فشلت المزامنة';
+        _prayerSyncMsg = error;
       });
     }
+  }
+
+  /// رسالة الحالة الأولى عند فتح الإعدادات: تُظهر عمر آخر مزامنة ناجحة حتى
+  /// يعرف المستخدم إن كانت أوقاته قديمة
+  String? _initialPrayerStatus() {
+    if (!appState.autoPrayerSync) return null;
+    final age = appState.prayerSyncAgeDays;
+    if (age == null) return 'لم تتم أي مزامنة بعد';
+    final ahead = appState.prayerCacheDaysAhead;
+    final when = age == 0 ? 'اليوم' : (age == 1 ? 'أمس' : 'قبل $age يوماً');
+    return ahead > 0
+        ? 'آخر مزامنة $when — أوقات $ahead يوماً محفوظة للعمل دون إنترنت'
+        : 'آخر مزامنة $when — انتهت الأوقات المحفوظة، اضغط «مزامنة الآن»';
   }
 
   String _appVersion = '...';
@@ -91,6 +106,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _prayerSyncMsg = _initialPrayerStatus();
+    _prayerSyncOk = (appState.prayerCacheDaysAhead > 0);
     PackageInfo.fromPlatform().then((info) {
       if (mounted) setState(() => _appVersion = '${info.version}+${info.buildNumber}');
     });

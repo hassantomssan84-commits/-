@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/adhkar_data.dart';
+import '../services/prayer_times.dart';
 import '../utils/hijri.dart';
 
 String _todayKey() => DateTime.now().toIso8601String().substring(0, 10);
@@ -73,6 +74,11 @@ class AppState extends ChangeNotifier {
   String prayerCountry = '';
   int    prayerOffsetM = 0; // دقائق تأخير بعد أذان الفجر لوقت تذكير الصباح
   int    prayerOffsetE = 0; // دقائق تأخير بعد أذان العصر لوقت تذكير المساء
+  // أوقات صلاة مخزَّنة مسبقاً لشهر أو أكثر — المفتاح 'YYYY-MM-DD'. تُجلب بطلب
+  // واحد شهرياً فيبقى التطبيق قادراً على ضبط أوقاته بدقة دون إنترنت.
+  Map<String, DayTimings> prayerCache = {};
+  String? lastPrayerSync;      // مفتاح يوم آخر جلب ناجح (YYYY-MM-DD)
+  String  prayerCacheKey = ''; // "المدينة|الدولة" التي تخصّها الأوقات المخزَّنة
   bool   orderLocked = false;  // قفل الترتيب: يمنع إعادة الترتيب العرضي
   double fontScale = 1.0;
   // فضل/ثواب مُعدَّل من المستخدم لذكر معيّن — المفتاح "tab-index"، يطغى على virtue الأصلي
@@ -243,6 +249,9 @@ class AppState extends ChangeNotifier {
       prayerCountry = s['prayerCountry'] ?? '';
       prayerOffsetM = s['prayerOffsetM'] ?? 0;
       prayerOffsetE = s['prayerOffsetE'] ?? 0;
+      lastPrayerSync = s['lastPrayerSync'];
+      prayerCacheKey = s['prayerCacheKey'] ?? '';
+      prayerCache = _loadPrayerCache(s['prayerCache']);
       orderLocked = s['orderLocked'] ?? false;
       fontScale = ((s['fontScale'] ?? 1.0) as num).toDouble().clamp(1.0, 1.5);
       virtueOverrides = Map<String, String>.from(s['virtueOverrides'] ?? {});
@@ -260,6 +269,17 @@ class AppState extends ChangeNotifier {
       ishaTime = s['ishaTime'] ?? '19:30';
       lastSeenVersion = s['lastSeenVersion'] ?? '';
     } catch (_) {}
+  }
+
+  Map<String, DayTimings> _loadPrayerCache(dynamic v) {
+    if (v is! Map) return {};
+    final out = <String, DayTimings>{};
+    v.forEach((key, value) {
+      if (key is! String) return;
+      final t = DayTimings.fromJson(value);
+      if (t != null) out[key] = t;
+    });
+    return out;
   }
 
   List<int> _ilist(dynamic v, int len) {
@@ -364,6 +384,10 @@ class AppState extends ChangeNotifier {
       'hijriOnlineDate': hijriOnlineDate, 'lastHijriSync': lastHijriSync,
       'autoPrayerSync': autoPrayerSync, 'prayerCity': prayerCity, 'prayerCountry': prayerCountry,
       'prayerOffsetM': prayerOffsetM, 'prayerOffsetE': prayerOffsetE,
+      'lastPrayerSync': lastPrayerSync, 'prayerCacheKey': prayerCacheKey,
+      'prayerCache': {
+        for (final entry in prayerCache.entries) entry.key: entry.value.toJson(),
+      },
       'virtueOverrides': virtueOverrides,
       'lastOccasionReminderDate': lastOccasionReminderDate,
       'hisnFavorites': hisnFavorites.toList(),
@@ -693,6 +717,71 @@ class AppState extends ChangeNotifier {
     timeE = _addMinutes(asr, prayerOffsetE);
     if (isha != null) ishaTime = isha;
     save(); notifyListeners();
+  }
+
+  /// المدينة/الدولة التي يجب أن تخصّها الأوقات المخزَّنة حالياً — أي تغيير فيها
+  /// يُبطل الذاكرة المؤقتة كلها (أوقات مكة لا تصلح لمن انتقل إلى القاهرة)
+  String get _currentPrayerKey => '$prayerCity|$prayerCountry';
+
+  /// عدد الأيام المتتالية المُغطّاة بالأوقات المخزَّنة بدءاً من اليوم
+  int get prayerCacheDaysAhead {
+    if (prayerCacheKey != _currentPrayerKey) return 0;
+    final now = DateTime.now();
+    var n = 0;
+    while (prayerCache.containsKey(PrayerTimesService.dateKey(
+        DateTime(now.year, now.month, now.day + n)))) {
+      n++;
+    }
+    return n;
+  }
+
+  DayTimings? cachedPrayerFor(DateTime day) =>
+      prayerCacheKey == _currentPrayerKey
+          ? prayerCache[PrayerTimesService.dateKey(day)]
+          : null;
+
+  /// يضبط أوقات اليوم من الذاكرة المؤقتة دون أي اتصال — يُستدعى عند كل فتح
+  /// للتطبيق قبل محاولة الجلب من الإنترنت
+  bool applyCachedPrayerTimes() {
+    final t = cachedPrayerFor(DateTime.now());
+    if (t == null) return false;
+    applyPrayerTimes(t.fajr, t.asr, t.isha);
+    return true;
+  }
+
+  /// نجلب شهراً جديداً حين تقارب التغطية على النفاد (أو تتغيّر المدينة)، لا
+  /// يومياً — طلب واحد شهرياً بدل ٣٠ طلباً
+  bool get shouldRefreshPrayerCache =>
+      autoPrayerSync &&
+      prayerCity.isNotEmpty &&
+      prayerCountry.isNotEmpty &&
+      prayerCacheDaysAhead <= 3;
+
+  /// كم يوماً مضى على آخر جلب ناجح — null إن لم يحدث جلب قط
+  int? get prayerSyncAgeDays {
+    if (lastPrayerSync == null) return null;
+    final then = DateTime.tryParse(lastPrayerSync!);
+    if (then == null) return null;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day).difference(then).inDays;
+  }
+
+  /// يدمج أوقات شهر (أو شهرين) في الذاكرة المؤقتة، ويُسقط الأيام الماضية،
+  /// ويضبط أوقات اليوم مباشرة إن كان ضمن المجلوب
+  void applyPrayerMonths(Map<String, DayTimings> days) {
+    if (prayerCacheKey != _currentPrayerKey) prayerCache = {};
+    prayerCache.addAll(days);
+    final todayKey = _todayKey();
+    prayerCache.removeWhere((k, _) => k.compareTo(todayKey) < 0);
+    prayerCacheKey = _currentPrayerKey;
+    lastPrayerSync = todayKey;
+    final t = prayerCache[todayKey];
+    if (t != null) {
+      applyPrayerTimes(t.fajr, t.asr, t.isha); // يحفظ ويُخطر بنفسه
+    } else {
+      save();
+      notifyListeners();
+    }
   }
 
   /// إعدادات تذكير الصيام المستحب

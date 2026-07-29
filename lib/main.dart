@@ -64,15 +64,39 @@ Future<void> maybeSyncHijri() async {
   } catch (_) {/* فشل المزامنة لا يعطّل شيئاً — يبقى الحساب المحلي */}
 }
 
+/// يجلب أوقات الصلاة لشهر ميلادي كامل ويخزّنها محلياً — وللشهر التالي أيضاً إن
+/// قارب الحالي على الانتهاء، حتى لا تنقطع التغطية عند رأس الشهر.
+/// يُعيد null عند النجاح، أو نص الخطأ عند الفشل.
+Future<String?> refreshPrayerCache() async {
+  final city = appState.prayerCity, country = appState.prayerCountry;
+  if (city.isEmpty || country.isEmpty) return 'أدخل المدينة والدولة أولاً';
+  final now = DateTime.now();
+  final res = await PrayerTimesService.fetchMonthByCity(city, country,
+      year: now.year, month: now.month);
+  if (!res.ok) return res.error ?? 'فشلت المزامنة';
+  final days = <String, DayTimings>{...res.days};
+  final daysLeftInMonth = DateTime(now.year, now.month + 1, 0).day - now.day;
+  if (daysLeftInMonth < 7) {
+    final next = DateTime(now.year, now.month + 1, 1);
+    final res2 = await PrayerTimesService.fetchMonthByCity(city, country,
+        year: next.year, month: next.month);
+    // فشل الشهر التالي وحده لا يُفشل العملية — الشهر الحالي كافٍ
+    if (res2.ok) days.addAll(res2.days);
+  }
+  appState.applyPrayerMonths(days);
+  return null;
+}
+
 Future<void> _setupNotifications() async {
   try {
     await NotificationService.init();
     if (appState.autoPrayerSync &&
         appState.prayerCity.isNotEmpty && appState.prayerCountry.isNotEmpty) {
-      final res = await PrayerTimesService.fetchByCity(
-          appState.prayerCity, appState.prayerCountry);
-      if (res.ok && res.fajr != null && res.asr != null) {
-        appState.applyPrayerTimes(res.fajr!, res.asr!, res.isha);
+      // ١) أوقات اليوم من المخزون المحلي فوراً — تعمل بلا إنترنت وبلا انتظار
+      appState.applyCachedPrayerTimes();
+      // ٢) لا نجلب من الشبكة إلا حين يقارب المخزون على النفاد
+      if (appState.shouldRefreshPrayerCache) {
+        await refreshPrayerCache();
       }
       // فشل المزامنة لا يعطّل أي شيء — يبقى آخر وقت محفوظ كما هو
     }
