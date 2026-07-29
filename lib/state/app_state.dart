@@ -105,6 +105,11 @@ class AppState extends ChangeNotifier {
   // ── ما الجديد بعد التحديث ────────────────────────────────────
   String lastSeenVersion = '';        // آخر إصدار عُرض له "ما الجديد"
 
+  // ── فحص التحديثات من GitHub ──────────────────────────────────
+  bool    updateCheckEnabled = true;  // فحص تلقائي مرة يومياً عند فتح التطبيق
+  String? lastUpdateCheck;            // مفتاح يوم آخر فحص (YYYY-MM-DD)
+  String  skippedUpdateVersion = '';  // إصدار اختار المستخدم تخطّيه
+
   int  tab      = 0;
   bool get isMorning => tab == 0;
 
@@ -272,6 +277,9 @@ class AppState extends ChangeNotifier {
       fastAyyam15 = s['fastAyyam15'] ?? true;
       ishaTime = s['ishaTime'] ?? '19:30';
       lastSeenVersion = s['lastSeenVersion'] ?? '';
+      updateCheckEnabled = s['updateCheckEnabled'] ?? true;
+      lastUpdateCheck = s['lastUpdateCheck'];
+      skippedUpdateVersion = s['skippedUpdateVersion'] ?? '';
     } catch (_) {}
   }
 
@@ -406,6 +414,9 @@ class AppState extends ChangeNotifier {
       'fastAyyam15': fastAyyam15,
       'ishaTime': ishaTime,
       'lastSeenVersion': lastSeenVersion,
+      'updateCheckEnabled': updateCheckEnabled,
+      'lastUpdateCheck': lastUpdateCheck,
+      'skippedUpdateVersion': skippedUpdateVersion,
     });
   }
 
@@ -786,6 +797,28 @@ class AppState extends ChangeNotifier {
       save();
       notifyListeners();
     }
+  }
+
+  /// نفحص مرة واحدة يومياً كحد أقصى — لا نُثقل GitHub ولا اتصال المستخدم
+  bool get shouldCheckForUpdate =>
+      updateCheckEnabled && lastUpdateCheck != _todayKey();
+
+  void markUpdateChecked() {
+    lastUpdateCheck = _todayKey();
+    save();
+  }
+
+  /// «تخطَّ هذا الإصدار» — لا يُذكَّر به مجدداً، لكن أي إصدار أحدث منه يُعرض
+  void skipUpdateVersion(String version) {
+    skippedUpdateVersion = version;
+    save();
+    notifyListeners();
+  }
+
+  void setUpdateCheckEnabled(bool v) {
+    updateCheckEnabled = v;
+    save();
+    notifyListeners();
   }
 
   /// إعدادات تذكير الصيام المستحب

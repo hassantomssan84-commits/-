@@ -8,7 +8,8 @@ import 'package:android_intent_plus/android_intent.dart';
 import 'package:android_intent_plus/flag.dart';
 import '../services/hijri_sync.dart';
 import '../services/notifications.dart';
-import '../services/startup_sync.dart' show refreshPrayerCache;
+import '../services/startup_sync.dart' show refreshPrayerCache, pendingUpdate;
+import '../services/update_check.dart';
 import '../state/app_state.dart';
 import '../theme/palette.dart';
 import '../utils/hijri.dart';
@@ -16,6 +17,7 @@ import 'fasting_settings_screen.dart';
 import 'onboarding_screen.dart';
 import 'reorder_screen.dart';
 import 'stats_screen.dart';
+import '../widgets/update_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -104,6 +106,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String _appVersion = '...';
+  bool _updateChecking = false;
+  String? _updateMsg;
+
+  /// فحص يدوي: يتجاوز حدّ المرة اليومية وأي إصدار سبق تخطّيه
+  Future<void> _checkUpdateNow() async {
+    setState(() { _updateChecking = true; _updateMsg = null; });
+    UpdateInfo? info;
+    try {
+      info = await pendingUpdate(force: true);
+    } catch (_) {
+      info = null;
+    }
+    if (!mounted) return;
+    setState(() => _updateChecking = false);
+    if (info == null) {
+      setState(() => _updateMsg = 'أنت على أحدث إصدار ✓');
+      return;
+    }
+    await showUpdateDialog(context, p, info);
+    if (mounted) setState(() => _updateMsg = null);
+  }
 
   @override
   void initState() {
@@ -865,7 +888,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text('V $_appVersion',
                   style: TextStyle(color: p.ink2, fontSize: 13,
                       letterSpacing: 1.2)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _updateChecking ? null : _checkUpdateNow,
+                icon: _updateChecking
+                    ? SizedBox(width: 14, height: 14,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: p.gold))
+                    : Icon(Icons.system_update_alt, size: 16, color: p.gold),
+                label: Text('التحقق من وجود تحديث',
+                    style: TextStyle(color: p.gold, fontSize: 12)),
+                style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: p.goldSoft)),
+              ),
+              if (_updateMsg != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_updateMsg!, textAlign: TextAlign.center,
+                      style: TextStyle(color: p.ink2, fontSize: 11)),
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: appState.updateCheckEnabled,
+                onChanged: (v) => setState(() => appState.setUpdateCheckEnabled(v)),
+                activeColor: p.gold,
+                title: Text('فحص التحديثات تلقائياً',
+                    style: TextStyle(color: p.ink, fontSize: 13)),
+                subtitle: Text('مرة واحدة يومياً عند فتح التطبيق',
+                    style: TextStyle(color: p.ink2, fontSize: 11)),
+              ),
+              const SizedBox(height: 6),
               OutlinedButton.icon(
                 onPressed: () {
                   appState.replayOnboarding();

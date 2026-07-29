@@ -1,11 +1,35 @@
 /// مزامنات بدء التشغيل: التاريخ الهجري، أوقات الصلاة، وجدولة كل التنبيهات.
 /// مفصولة عن main.dart لأنها منطق خدمات لا واجهة — وأي فشل فيها يُبتلع عمداً
 /// حتى لا يمنع فتح التطبيق.
+import 'package:package_info_plus/package_info_plus.dart';
+
 import '../state/app_state.dart';
 import 'fasting_reminders.dart';
 import 'hijri_sync.dart';
 import 'notifications.dart';
 import 'prayer_times.dart';
+import 'update_check.dart';
+
+/// يفحص GitHub Releases ويُعيد التحديث المتاح — أو null إن لم يكن هناك ما
+/// يستحق عرضه (لا اتصال، أو النسخة الحالية أحدث أو مساوية، أو سبق تخطّيه).
+/// [force] للفحص اليدوي من الإعدادات: يتجاوز حدّ المرة اليومية والتخطّي.
+Future<UpdateInfo?> pendingUpdate({bool force = false}) async {
+  if (!force && !appState.shouldCheckForUpdate) return null;
+  final res = await UpdateCheckService.fetchLatest();
+  appState.markUpdateChecked();
+  final info = res.info;
+  if (!res.ok || info == null) return null;
+
+  final current = (await PackageInfo.fromPlatform()).version;
+  if (UpdateCheckService.compareVersions(info.version, current) <= 0) return null;
+  if (!force &&
+      UpdateCheckService.compareVersions(
+              info.version, appState.skippedUpdateVersion) <=
+          0) {
+    return null; // إصدار سبق أن اختار المستخدم تخطّيه
+  }
+  return info;
+}
 
 /// يزامن التاريخ الهجري الرسمي عند الحاجة (يوم ٢٩/٣٠ أو أول تفعيل) بصمت
 Future<void> maybeSyncHijri() async {

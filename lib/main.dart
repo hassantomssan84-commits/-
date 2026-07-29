@@ -17,6 +17,7 @@ import 'theme/palette.dart';
 import 'utils/hijri.dart';
 import 'utils/share_card.dart';
 import 'utils/streak_tree.dart';
+import 'widgets/update_dialog.dart';
 
 /// كل أدعية حصن المسلم مُسطّحة في قائمة واحدة (لاستخدامها في ميزة "دعاء اليوم")
 final List<MapEntry<HisnCategory, HisnEntry>> _flatHisnEntries = [
@@ -121,8 +122,20 @@ class _HomeScreenState extends State<HomeScreen> {
     appState.addListener(_onState);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkOccasionReminder();
-      _checkWhatsNew();
+      _checkWhatsNew().then((_) => _checkForUpdate());
     });
+  }
+
+  /// فحص التحديث يجري بعد "ما الجديد" حتى لا تتزاحم نافذتان عند أول فتح
+  /// بعد الترقية — ونافذة "ما الجديد" أولى لأنها تخصّ ما ثُبّت للتو
+  Future<void> _checkForUpdate() async {
+    try {
+      final info = await pendingUpdate();
+      if (info == null || !mounted) return;
+      await showUpdateDialog(context, Palette.forSession(appState.tab), info);
+    } catch (_) {
+      // فشل الفحص لا يُزعج المستخدم بشيء
+    }
   }
 
   Future<void> _checkWhatsNew() async {
@@ -146,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (firstRun) return; // لا تُظهر النافذة عند أول تثبيت — المقدمة التعريفية تكفي
     if (!mounted) return;
     final p = Palette.forSession(appState.tab);
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
