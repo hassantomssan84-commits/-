@@ -1,0 +1,65 @@
+workflows:
+  android-apk:
+    name: Build Adhkar APK
+    max_build_duration: 30
+    environment:
+      flutter: stable
+    scripts:
+      - name: Generate Android platform files
+        script: flutter create . --org com.hassan --platforms=android
+      - name: Apply notification manifest
+        script: cp setup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+      - name: Patch gradle (minSdk, compileSdk, desugaring, disable R8 minify)
+        script: |
+          python3 - <<'PYEOF'
+          import os, re
+          g = 'android/app/build.gradle.kts' if os.path.exists('android/app/build.gradle.kts') else 'android/app/build.gradle'
+          kts = g.endswith('.kts')
+          s = open(g).read()
+
+          # minSdk 23 (required by flutter_local_notifications)
+          s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', s)
+          s = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', s)
+
+          # compileSdk 36 (required by shared_preferences_android)
+          s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', s)
+          s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', s)
+          s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
+          s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
+
+          # core library desugaring (required by flutter_local_notifications)
+          if 'oreLibraryDesugaring' not in s:
+              flag = 'isCoreLibraryDesugaringEnabled = true' if kts else 'coreLibraryDesugaringEnabled true'
+              s = re.sub(r'(compileOptions\s*\{)', r'\1\n        ' + flag, s, count=1)
+              dep = 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' if kts else "coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'"
+              s += '\ndependencies {\n    ' + dep + '\n}\n'
+
+          # disable R8 minification — fixes "Missing type parameter" crash in
+          # flutter_local_notifications (Gson TypeToken stripped by R8 in release builds)
+          # see: github.com/MaikuB/flutter_local_notifications/issues/382 and 2573
+          if kts:
+              if 'isMinifyEnabled' not in s:
+                  s = re.sub(r'(release\s*\{)', r'\1\n            isMinifyEnabled = false\n            isShrinkResources = false', s, count=1)
+              else:
+                  s = re.sub(r'isMinifyEnabled\s*=\s*true', 'isMinifyEnabled = false', s)
+                  s = re.sub(r'isShrinkResources\s*=\s*true', 'isShrinkResources = false', s)
+          else:
+              if 'minifyEnabled' not in s:
+                  s = re.sub(r'(release\s*\{)', r'\1\n            minifyEnabled false\n            shrinkResources false', s, count=1)
+              else:
+                  s = re.sub(r'minifyEnabled\s+true', 'minifyEnabled false', s)
+                  s = re.sub(r'shrinkResources\s+true', 'shrinkResources false', s)
+
+          open(g,'w').write(s)
+          print('patched', g)
+          PYEOF
+      - name: Get packages
+        script: flutter pub get
+      - name: Generate app icon
+        script: dart run flutter_launcher_icons
+      - name: Generate splash screen
+        script: dart run flutter_native_splash:create
+      - name: Build release APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk

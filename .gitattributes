@@ -1,0 +1,11 @@
+# توحيد نهايات الأسطر: LF في المستودع، ومحلياً حسب النظام.
+# يمنع ظهور الملف كاملاً كتغيير عند التنقل بين ويندوز وبناء CI على لينكس.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+
+*.ttf binary
+*.png binary
+*.jpg binary
+*.apk binary
+*.zip binary
