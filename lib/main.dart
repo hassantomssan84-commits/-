@@ -10,6 +10,7 @@ import 'data/changelog_data.dart';
 import 'screens/hisn_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/settings_screen.dart';
+import 'services/adhkar_audio.dart';
 import 'services/notifications.dart';
 import 'services/startup_sync.dart';
 import 'state/app_state.dart';
@@ -65,6 +66,7 @@ class _AdhkarAppState extends State<AdhkarApp> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       appState.pauseTimers();
+      AdhkarAudio.instance.stop(); // لا تُكمل التلاوة بعد مغادرة التطبيق
     } else if (state == AppLifecycleState.resumed) {
       // تصفير أذكار اليوم السابق إذا تغيّر التاريخ أثناء بقاء التطبيق في الخلفية
       appState.rolloverIfNeeded();
@@ -120,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() {}); // refresh live timer
     });
     appState.addListener(_onState);
+    AdhkarAudio.instance.addListener(_onAudioChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkOccasionReminder();
       _checkWhatsNew().then((_) => _checkForUpdate());
@@ -266,11 +269,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _tick?.cancel();
     appState.removeListener(_onState);
+    AdhkarAudio.instance.removeListener(_onAudioChanged);
+    AdhkarAudio.instance.stop();
     _page.dispose();
     super.dispose();
   }
 
   void _onState() { if (mounted) setState(() {}); }
+
+  /// فشل التشغيل يُبلَّغ مرة واحدة — غالباً انقطاع الإنترنت، فالتلاوة تُبثّ
+  /// من hisnmuslim.com ولا تُخزَّن في التطبيق
+  void _onAudioChanged() {
+    if (!mounted) return;
+    if (AdhkarAudio.instance.consumeFailure()) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تعذّر تشغيل التلاوة — تحقّق من الاتصال بالإنترنت'),
+      ));
+    }
+  }
 
   int _firstUnfinished() {
     final vo = appState.visibleOrder;
@@ -759,11 +775,38 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
   }
 
+  /// زر التلاوة — يستمع للمشغّل المشترك فيتحدّث تلقائياً حين يوقفه ذكر آخر
+  Widget _audioButton(Palette p, String url) => AnimatedBuilder(
+        animation: AdhkarAudio.instance,
+        builder: (_, __) {
+          final audio = AdhkarAudio.instance;
+          final playing = audio.isPlaying(url);
+          if (playing && audio.loading) {
+            return const Padding(
+              padding: EdgeInsets.all(11),
+              child: SizedBox(width: 18, height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+            );
+          }
+          return IconButton(
+            icon: Icon(
+                playing ? Icons.pause_circle_filled : Icons.play_circle_outline,
+                color: playing ? p.gold : p.ink2,
+                size: 20),
+            tooltip: playing ? 'إيقاف التلاوة' : 'استماع للتلاوة',
+            padding: EdgeInsets.zero,
+            onPressed: () => AdhkarAudio.instance.toggle(url),
+          );
+        },
+      );
+
   Widget _dhikrCard(Palette p, int pos) {
     final oi = appState.visibleOrder[pos];
     final d  = appState.dhikrAt(oi);
     final n  = appState.countAt(oi);
     final finished = n >= d.count;
+    // الأذكار المخصّصة التي يضيفها المستخدم لا تلاوة لها (فهرسها خارج القوائم)
+    final audioUrl = adhkarAudioUrl(appState.tab, oi);
     final badge = [
       if (d.name != null) d.name!,
       countLabel(d.count),
@@ -790,7 +833,12 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: const BoxConstraints(minHeight: 260),
           child: Column(children: [
             Row(children: [
-              const SizedBox(width: 40),
+              SizedBox(
+                width: 40,
+                child: (audioUrl != null && !appState.focusMode)
+                    ? _audioButton(p, audioUrl)
+                    : null,
+              ),
               Expanded(
                 child: Text('﴾ $badge ﴿',
                     style: TextStyle(color: p.gold, fontSize: 13),
