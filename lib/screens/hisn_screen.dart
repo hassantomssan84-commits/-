@@ -2,7 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../data/hisn_data.dart';
-import '../main.dart' show appState, Palette;
+import '../state/app_state.dart';
+import '../theme/palette.dart';
 import '../utils/hijri.dart';
 import '../utils/share_card.dart';
 

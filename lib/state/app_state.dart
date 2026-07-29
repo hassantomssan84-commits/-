@@ -11,6 +11,10 @@ const sessionKeys = ['m', 'e', 's'];
 List<Dhikr> sessionList(int t) =>
     t == 0 ? morningAdhkar : (t == 1 ? eveningAdhkar : sleepAdhkar);
 
+/// الحالة الوحيدة المشتركة في التطبيق كله. مكانها هنا لا في main.dart حتى لا
+/// تضطر الشاشات والخدمات إلى استيراد main.dart للوصول إليها.
+final appState = AppState();
+
 class AppState extends ChangeNotifier {
   late SharedPreferences _prefs;
 

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import '../main.dart' show appState, Palette, HomeScreen;
+import '../main.dart' show HomeScreen;
+import '../state/app_state.dart';
+import '../theme/palette.dart';
 
 class _Slide {
   final IconData icon;

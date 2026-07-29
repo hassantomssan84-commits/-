@@ -2,34 +2,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:share_plus/share_plus.dart';
 import 'package:vibration/vibration.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'data/adhkar_data.dart';
 import 'data/hisn_data.dart';
 import 'data/changelog_data.dart';
-import 'utils/hijri.dart';
-import 'state/app_state.dart';
-import 'services/notifications.dart';
-import 'services/prayer_times.dart';
-import 'services/fasting_reminders.dart';
-import 'services/hijri_sync.dart';
-import 'screens/settings_screen.dart';
 import 'screens/hisn_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/settings_screen.dart';
+import 'services/notifications.dart';
+import 'services/startup_sync.dart';
+import 'state/app_state.dart';
+import 'theme/palette.dart';
+import 'utils/hijri.dart';
 import 'utils/share_card.dart';
-
-/// رمز الشجرة المتنامية بحسب عدد الأيام المتتالية — بدل رقم أو أيقونة ثابتة
-String treeStageEmoji(int streak) {
-  if (streak <= 0) return '🌰';
-  if (streak <= 2) return '🌱';
-  if (streak <= 6) return '🌿';
-  if (streak <= 20) return '🪴';
-  if (streak <= 49) return '🌳';
-  return '🌳✨';
-}
-
-final appState = AppState();
+import 'utils/streak_tree.dart';
 
 /// كل أدعية حصن المسلم مُسطّحة في قائمة واحدة (لاستخدامها في ميزة "دعاء اليوم")
 final List<MapEntry<HisnCategory, HisnEntry>> _flatHisnEntries = [
@@ -45,203 +32,10 @@ Future<void> main() async {
   // اعرض الواجهة فوراً — لا شيء يمنع فتح التطبيق
   runApp(const AdhkarApp());
   // التنبيهات تُجهَّز في الخلفية بعد فتح التطبيق، وأي خطأ فيها لا يوقفه
-  unawaited(_setupNotifications());
+  unawaited(setupNotifications());
   unawaited(maybeSyncHijri());
 }
 
-/// يزامن التاريخ الهجري الرسمي عند الحاجة (يوم ٢٩/٣٠ أو أول تفعيل) بصمت
-Future<void> maybeSyncHijri() async {
-  try {
-    if (!appState.shouldAutoSyncHijri) return;
-    final r = await HijriSyncService.sync(
-        method: appState.hijriMethod,
-        fallbackCountry:
-            appState.prayerCountry.isNotEmpty ? appState.prayerCountry : null);
-    if (r.ok) {
-      appState.applyHijriSync(offset: r.offset ?? 0, method: r.method,
-          country: r.country, hijriDate: r.hijriDate);
-    }
-  } catch (_) {/* فشل المزامنة لا يعطّل شيئاً — يبقى الحساب المحلي */}
-}
-
-/// يجلب أوقات الصلاة لشهر ميلادي كامل ويخزّنها محلياً — وللشهر التالي أيضاً إن
-/// قارب الحالي على الانتهاء، حتى لا تنقطع التغطية عند رأس الشهر.
-/// يُعيد null عند النجاح، أو نص الخطأ عند الفشل.
-Future<String?> refreshPrayerCache() async {
-  final city = appState.prayerCity, country = appState.prayerCountry;
-  if (city.isEmpty || country.isEmpty) return 'أدخل المدينة والدولة أولاً';
-  final now = DateTime.now();
-  final res = await PrayerTimesService.fetchMonthByCity(city, country,
-      year: now.year, month: now.month);
-  if (!res.ok) return res.error ?? 'فشلت المزامنة';
-  final days = <String, DayTimings>{...res.days};
-  final daysLeftInMonth = DateTime(now.year, now.month + 1, 0).day - now.day;
-  if (daysLeftInMonth < 7) {
-    final next = DateTime(now.year, now.month + 1, 1);
-    final res2 = await PrayerTimesService.fetchMonthByCity(city, country,
-        year: next.year, month: next.month);
-    // فشل الشهر التالي وحده لا يُفشل العملية — الشهر الحالي كافٍ
-    if (res2.ok) days.addAll(res2.days);
-  }
-  appState.applyPrayerMonths(days);
-  return null;
-}
-
-Future<void> _setupNotifications() async {
-  try {
-    await NotificationService.init();
-    if (appState.autoPrayerSync &&
-        appState.prayerCity.isNotEmpty && appState.prayerCountry.isNotEmpty) {
-      // ١) أوقات اليوم من المخزون المحلي فوراً — تعمل بلا إنترنت وبلا انتظار
-      appState.applyCachedPrayerTimes();
-      // ٢) لا نجلب من الشبكة إلا حين يقارب المخزون على النفاد
-      if (appState.shouldRefreshPrayerCache) {
-        await refreshPrayerCache();
-      }
-      // فشل المزامنة لا يعطّل أي شيء — يبقى آخر وقت محفوظ كما هو
-    }
-    if (appState.fastingEnabled) {
-      await FastingReminderService.reschedule(appState);
-    }
-    if (appState.notif) {
-      await NotificationService.scheduleDaily(appState.timeM, appState.timeE, appState.timeS);
-      if (appState.unfinished) {
-        await NotificationService.armUnfinished(appState.timeM, appState.timeE,
-            morningDone: appState.sessionDone(0),
-            eveningDone: appState.sessionDone(1),
-            morningLeft: appState.remaining(0),
-            eveningLeft: appState.remaining(1),
-            twice: appState.unfinishedTwice,
-            gapMinutes: appState.unfinishedGapMinutes);
-      }
-      if (appState.streakGuard) {
-        await NotificationService.armStreakGuard(appState.timeS,
-            streak: appState.streak, atRisk: appState.streakAtRisk);
-      }
-    }
-  } catch (_) {
-    // إن مُنعت التنبيهات الدقيقة من النظام فلن يتعطل التطبيق
-  }
-}
-
-// ── الثيمات ────────────────────────────────────────────────────
-class Palette {
-  final Color bg, card, ink, ink2, gold, goldSoft, track, done;
-  final String key, label, emoji;
-  const Palette(this.bg, this.card, this.ink, this.ink2, this.gold,
-      this.goldSoft, this.track, this.done,
-      {required this.key, required this.label, required this.emoji});
-
-  // 1 فجر — الحالي الصباح
-  static const dawn = Palette(
-    Color(0xFFFBF5E9), Color(0xFFFFFDF7),
-    Color(0xFF2C2316), Color(0xFF6B5B3E),
-    Color(0xFF9A6A1F), Color(0xFFC9A24B),
-    Color(0xFFE8DCC2), Color(0xFF3E7C4F),
-    key: 'dawn', label: 'فجر', emoji: '🌅');
-
-  // 2 ليل — الحالي المساء
-  static const night = Palette(
-    Color(0xFF101728), Color(0xFF1A2338),
-    Color(0xFFEDE7D5), Color(0xFFA89E84),
-    Color(0xFFD4B05E), Color(0xFFC9A24B),
-    Color(0xFF2A3550), Color(0xFF7FBF8E),
-    key: 'night', label: 'ليل', emoji: '🌙');
-
-  // 3 زيتون — أخضر طبيعي هادئ
-  static const olive = Palette(
-    Color(0xFFF2F5EE), Color(0xFFFAFCF7),
-    Color(0xFF1A2B18), Color(0xFF4A6B3A),
-    Color(0xFF4E7C35), Color(0xFF79A857),
-    Color(0xFFD0E4C4), Color(0xFF3A7A4A),
-    key: 'olive', label: 'زيتون', emoji: '🌿');
-
-  // 4 ورقي — أبيض نظيف كالمصحف
-  static const paper = Palette(
-    Color(0xFFFDFCF8), Color(0xFFFFFFFF),
-    Color(0xFF1A1A14), Color(0xFF666655),
-    Color(0xFF7A6A30), Color(0xFFA89040),
-    Color(0xFFE8E4D8), Color(0xFF4A7A5A),
-    key: 'paper', label: 'ورقي', emoji: '🤍');
-
-  // 5 تراب — بني دافئ تراثي
-  static const earth = Palette(
-    Color(0xFFF5EFE6), Color(0xFFFFF8F0),
-    Color(0xFF2B1F0F), Color(0xFF7A5A35),
-    Color(0xFF8A6025), Color(0xFFB08040),
-    Color(0xFFE0CEB0), Color(0xFF5A7A4A),
-    key: 'earth', label: 'تراب', emoji: '🟫');
-
-  // 6 أسود — AMOLED لتوفير البطارية
-  static const black = Palette(
-    Color(0xFF000000), Color(0xFF0D0D0D),
-    Color(0xFFE8E4D8), Color(0xFF888070),
-    Color(0xFFC8A84A), Color(0xFFA89038),
-    Color(0xFF1A1A1A), Color(0xFF6AAA7A),
-    key: 'black', label: 'أسود', emoji: '🌑');
-
-  // 7 فيروزي — هادئ منعش
-  static const turquoise = Palette(
-    Color(0xFFEAF6F6), Color(0xFFFFFFFF),
-    Color(0xFF12302E), Color(0xFF4A7472),
-    Color(0xFF1A8F86), Color(0xFF4DBCB2),
-    Color(0xFFCDE8E6), Color(0xFF3E7C4F),
-    key: 'turquoise', label: 'فيروزي', emoji: '💎');
-
-  // 8 عنابي — دافئ تراثي
-  static const burgundy = Palette(
-    Color(0xFFFAF0F0), Color(0xFFFFFBFB),
-    Color(0xFF2E1212), Color(0xFF7A4A4A),
-    Color(0xFF8E2A3B), Color(0xFFB8556A),
-    Color(0xFFE8CDD2), Color(0xFF3E7C4F),
-    key: 'burgundy', label: 'عنابي', emoji: '🍷');
-
-  // 9 محيط — أزرق ليلي عميق
-  static const ocean = Palette(
-    Color(0xFF0A1A2E), Color(0xFF13243D),
-    Color(0xFFE3EEF7), Color(0xFF8FA8C0),
-    Color(0xFF4FA8D8), Color(0xFF7CC0E8),
-    Color(0xFF1F3A56), Color(0xFF6AAA7A),
-    key: 'ocean', label: 'محيط', emoji: '🌊');
-
-  // 10 وردي — ناعم مهدّئ
-  static const rose = Palette(
-    Color(0xFFFBF0F3), Color(0xFFFFFAFB),
-    Color(0xFF301A22), Color(0xFF7A4F5C),
-    Color(0xFFC2547D), Color(0xFFDB85A6),
-    Color(0xFFF0D4DE), Color(0xFF3E7C4F),
-    key: 'rose', label: 'وردي', emoji: '🌸');
-
-  // 11 بنفسجي — أرجواني فاتح
-  static const violet = Palette(
-    Color(0xFFF3F0FA), Color(0xFFFCFAFF),
-    Color(0xFF221A30), Color(0xFF5F567A),
-    Color(0xFF6B4FA0), Color(0xFF9683C4),
-    Color(0xFFDCD4F0), Color(0xFF3E7C4F),
-    key: 'violet', label: 'بنفسجي', emoji: '💜');
-
-  // 12 قهوة — بني غامق دافئ
-  static const coffee = Palette(
-    Color(0xFF1C140F), Color(0xFF2A1F17),
-    Color(0xFFEEE3D5), Color(0xFFA08A72),
-    Color(0xFFC8915A), Color(0xFFD9AD7E),
-    Color(0xFF3A2C20), Color(0xFF6AAA7A),
-    key: 'coffee', label: 'قهوة', emoji: '🟤');
-
-  static const all = [dawn, night, olive, paper, earth, black,
-      turquoise, burgundy, ocean, rose, violet, coffee];
-
-  static Palette byKey(String key) =>
-      all.firstWhere((p) => p.key == key, orElse: () => dawn);
-
-  /// الثيم الحالي للجلسة — يقرأ اختيار المستخدم
-  static Palette forSession(int tab) {
-    final key = tab == 0 ? appState.themeM
-        : (tab == 1 ? appState.themeE
-        : (tab == 2 ? appState.themeS : appState.themeH));
-    return byKey(key);
-  }
-}
 
 class AdhkarApp extends StatefulWidget {
   const AdhkarApp({super.key});
@@ -274,7 +68,7 @@ class _AdhkarAppState extends State<AdhkarApp> with WidgetsBindingObserver {
       // تصفير أذكار اليوم السابق إذا تغيّر التاريخ أثناء بقاء التطبيق في الخلفية
       appState.rolloverIfNeeded();
       // إعادة مزامنة وقت الصلاة عند الرجوع للتطبيق (يقلّل انحراف التوقيت خلال اليوم)
-      unawaited(_setupNotifications());
+      unawaited(setupNotifications());
       unawaited(maybeSyncHijri());
     }
   }

@@ -1,12 +1,11 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../main.dart' show Palette;
+import 'package:adhkar_app/theme/palette.dart';
 
 /// يعرض معاينة لبطاقة دعاء مصمَّمة، ويشاركها كصورة (بدل نص عادي) عند الضغط
 Future<void> shareDuaCard(

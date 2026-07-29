@@ -82,25 +82,35 @@ flutter build apk --release
 
 ```
 lib/
-  main.dart              1450 سطر — التطبيق، الشاشة الرئيسية، عدّادات الجلسات
-  state/app_state.dart    880 سطر — كل الحالة والتخزين (shared_preferences)
+  main.dart              1270 سطر — main()، AdhkarApp، HomeScreen وعدّاداتها
+  state/app_state.dart    960 سطر — كل الحالة والتخزين + الكائن العام appState
+  theme/palette.dart              — الثيمات الاثنا عشر و Palette.forSession
   screens/
-    settings_screen.dart 1470 سطر — الإعدادات + الإحصائيات
+    settings_screen.dart 1020 سطر — الإعدادات
+    stats_screen.dart             — الإحصائيات والمخططات والتقويم الهجري
+    reorder_screen.dart           — ترتيب/استعادة الأذكار
     hisn_screen.dart              — مكتبة حصن المسلم
     fasting_settings_screen.dart  — تبديلات مناسبات الصيام
     onboarding_screen.dart
   services/
+    startup_sync.dart             — مزامنات بدء التشغيل وجدولة كل التنبيهات
     notifications.dart            — كل الجدولة + التأجيل (snooze)
     fasting_reminders.dart        — مناسبات الصيام ← يعتمد على utils/hijri.dart
-    prayer_times.dart             — Aladhan API (method=4 أم القرى)
+    prayer_times.dart             — Aladhan API (method=4 أم القرى) + تحليل الشهر
     hijri_sync.dart               — تاريخ هجري رسمي من الإنترنت + GPS
   utils/hijri.dart                — التحويل الفلكي (الخوارزمية الكويتية) والمناسبات
   utils/share_card.dart           — بطاقات PNG عبر RepaintBoundary
+  utils/streak_tree.dart          — رمز الشجرة بحسب طول السلسلة
   data/                           — أذكار، حصن المسلم، سجل التحديثات
 ```
 
-`main.dart` و`settings_screen.dart` كبيران جداً — عند العمل فيهما استعمل بحثاً
-موجَّهاً بدل قراءة الملف كاملاً.
+**لا تستورد `main.dart` من أي ملف آخر.** الحالة العامة في `state/app_state.dart`
+والثيمات في `theme/palette.dart` — الاستثناء الوحيد المسموح هو
+`onboarding_screen.dart` الذي يحتاج `HomeScreen` للانتقال إليها.
+
+`main.dart` و`settings_screen.dart` ما زالا كبيرين — عند العمل فيهما استعمل بحثاً
+موجَّهاً بدل قراءة الملف كاملاً. حوارات `_HomeScreenState` مرتبطة بحالة الشاشة
+(`setState` و`_page` و`_reviewing`) فتقسيمها يحتاج تغطية اختبارات واجهة أولاً.
 
 ## أعراف المشروع
 

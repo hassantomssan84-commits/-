@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../main.dart' show appState, Palette;
+import '../state/app_state.dart';
+import '../theme/palette.dart';
 import '../services/fasting_reminders.dart';
 
 class FastingSettingsScreen extends StatefulWidget {
