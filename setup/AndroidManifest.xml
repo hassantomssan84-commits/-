@@ -59,6 +59,22 @@
             </intent-filter>
         </receiver>
 
+        <!--
+            ودجت الشاشة الرئيسية. exported=true لازم لأن النظام (Launcher) هو
+            من يستدعيها. مصدر الصنف في setup/widget/kotlin ويُنسخ عند البناء.
+        -->
+        <receiver
+            android:name=".AdhkarWidgetProvider"
+            android:exported="true"
+            android:label="أذكار — تقدّم اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/adhkar_widget_info"/>
+        </receiver>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2"/>

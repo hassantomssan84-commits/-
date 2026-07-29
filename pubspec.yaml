@@ -1,7 +1,7 @@
 name: adhkar_app
 description: "أذكار الصباح والمساء والنوم — تطبيق العدّ والتذكير اليومي"
 publish_to: 'none'
-version: 3.10.0+33
+version: 3.11.0+34
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -21,6 +21,7 @@ dependencies:
   url_launcher: ^6.3.0
   geolocator: ^13.0.1
   geocoding: ^3.0.0
+  home_widget: ^0.7.0
 
 dev_dependencies:
   flutter_test:

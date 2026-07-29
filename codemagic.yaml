@@ -9,6 +9,17 @@ workflows:
         script: flutter create . --org com.hassan --platforms=android
       - name: Apply notification manifest
         script: cp setup/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+      # نظير الخطوة 5b في setup/fix.ps1 — أي تعديل هنا يجب أن يُنسخ هناك أيضاً
+      - name: Copy home screen widget sources
+        script: |
+          mkdir -p android/app/src/main/kotlin/com/hassan/adhkar_app
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/drawable
+          cp setup/widget/kotlin/AdhkarWidgetProvider.kt android/app/src/main/kotlin/com/hassan/adhkar_app/
+          cp setup/widget/res/layout/adhkar_widget.xml android/app/src/main/res/layout/
+          cp setup/widget/res/xml/adhkar_widget_info.xml android/app/src/main/res/xml/
+          cp setup/widget/res/drawable/widget_background.xml android/app/src/main/res/drawable/
       - name: Patch gradle (minSdk, compileSdk, desugaring, disable R8 minify)
         script: |
           python3 - <<'PYEOF'

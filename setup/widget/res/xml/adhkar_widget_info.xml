@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    updatePeriodMillis=0: النظام لا يحدّث الودجت دورياً. التحديث يأتي من
+    التطبيق نفسه عند كل تغيّر في العدّ — أدقّ من التحديث الدوري وأوفر للبطارية،
+    وأصلاً لا يسمح النظام بفترة أقل من ٣٠ دقيقة.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/adhkar_widget"
+    android:previewLayout="@layout/adhkar_widget"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

@@ -16,6 +16,7 @@
 |---|---|
 | `setup/fix.ps1` | تعديلات gradle/SDK محلياً بعد `flutter create` |
 | `setup/AndroidManifest.xml` | المانيفست الكامل — يُنسخ فوق المُولَّد |
+| `setup/widget/` | مصادر ودجت الشاشة الرئيسية (Kotlin + XML) — تُنسخ عند البناء |
 | `codemagic.yaml` | نسخة CI من نفس التعديلات (سكربت Python) |
 
 ⚠️ `fix.ps1` و`codemagic.yaml` يطبّقان نفس التعديلات بلغتين مختلفتين. **أي تغيير
@@ -98,6 +99,11 @@ lib/
     fasting_reminders.dart        — مناسبات الصيام ← يعتمد على utils/hijri.dart
     prayer_times.dart             — Aladhan API (method=4 أم القرى) + تحليل الشهر
     hijri_sync.dart               — تاريخ هجري رسمي من الإنترنت + GPS
+    update_check.dart             — فحص GitHub Releases ومقارنة الإصدارات
+    backup_service.dart           — لقطات احتياطية يومية على الجهاز
+    adhkar_audio.dart             — مشغّل تلاوة مفرد مشترك بين البطاقات
+    widget_service.dart           — كتابة نصوص ودجت الشاشة الرئيسية
+  tool/match_audio.dart           — أداة تطوير: مطابقة الأذكار بأصوات hisnmuslim
   utils/hijri.dart                — التحويل الفلكي (الخوارزمية الكويتية) والمناسبات
   utils/share_card.dart           — بطاقات PNG عبر RepaintBoundary
   utils/streak_tree.dart          — رمز الشجرة بحسب طول السلسلة
@@ -120,6 +126,10 @@ lib/
 - **التخزين محلي فقط** عبر `shared_preferences` — لا خادم ولا حساب مستخدم.
 - **دقة المحتوى الديني**: نصوص حصن المسلم مصدرها hisnmuslim.com. لا تُعدّل نص
   ذكر أو دعاء أو تخميناً في تخريجه.
+- **خريطة التلاوة الصوتية** في آخر `data/adhkar_data.dart` رُوجعت يدوياً. الأذكار
+  غير المغطّاة متروكة عمداً لعدم وجود مقابل دقيق. **لا تُضف معرّفاً بالتخمين** —
+  تشغيل تلاوة لا تطابق النص المعروض أسوأ من غياب الصوت. استعمل
+  `tool/match_audio.dart` ثم راجع النتيجة.
 - **أولوية المناسبات في `currentOccasion` مقصودة**: العيدان وأيام التشريق تُفحص
   قبل أيام البيض حتى لا يُقترح صيام يوم يحرم صيامه. لا تُعِد ترتيب الشروط.
 - الأصول الوحيدة الثابتة: `lib/`، `assets/`، `pubspec.yaml`، `setup/`، `test/`.

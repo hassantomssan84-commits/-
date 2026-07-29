@@ -168,6 +168,15 @@ class AppState extends ChangeNotifier {
   int get totalVisibleCount =>
       visibleOrder.length; // already excludes deleted; custom are included via order
 
+  /// عدد أذكار جلسة معيّنة (غير المحذوفة + المخصّصة) — بعكس totalVisibleCount
+  /// الذي يخصّ الجلسة المفتوحة حالياً فقط
+  int sessionTotal(int t) {
+    final del = _delOf(t);
+    final visibleOriginals = sessionList(t).length -
+        del.where((i) => i < sessionList(t).length).length;
+    return visibleOriginals + _custOf(t).length;
+  }
+
   bool sessionDone(int t) {
     final l = sessionList(t), c = _cntOf(t), del = _delOf(t);
     for (var i = 0; i < l.length; i++) {

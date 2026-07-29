@@ -13,6 +13,7 @@ import 'screens/settings_screen.dart';
 import 'services/adhkar_audio.dart';
 import 'services/notifications.dart';
 import 'services/startup_sync.dart';
+import 'services/widget_service.dart';
 import 'state/app_state.dart';
 import 'theme/palette.dart';
 import 'utils/hijri.dart';
@@ -123,7 +124,9 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() {}); // refresh live timer
     });
     appState.addListener(_onState);
+    appState.addListener(_syncWidget);
     AdhkarAudio.instance.addListener(_onAudioChanged);
+    unawaited(WidgetService.update()); // أول تحديث عند فتح التطبيق
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkOccasionReminder();
       _checkWhatsNew().then((_) => _checkForUpdate());
@@ -270,6 +273,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _tick?.cancel();
     appState.removeListener(_onState);
+    appState.removeListener(_syncWidget);
+    _widgetDebounce?.cancel();
     AdhkarAudio.instance.removeListener(_onAudioChanged);
     AdhkarAudio.instance.stop();
     _page.dispose();
@@ -277,6 +282,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onState() { if (mounted) setState(() {}); }
+
+  /// العدّ بالضغط يُطلق إشعارات متتابعة بسرعة؛ تحديث الودجت عند كل ضغطة هدر،
+  /// فنؤخّره حتى تهدأ الضغطات
+  Timer? _widgetDebounce;
+  void _syncWidget() {
+    _widgetDebounce?.cancel();
+    _widgetDebounce = Timer(const Duration(seconds: 2), WidgetService.update);
+  }
 
   /// فشل التشغيل يُبلَّغ مرة واحدة — غالباً انقطاع الإنترنت، فالتلاوة تُبثّ
   /// من hisnmuslim.com ولا تُخزَّن في التطبيق

@@ -93,6 +93,27 @@ subprojects {
 # 5) Copy the notification manifest
 Copy-Item "setup/AndroidManifest.xml" "android/app/src/main/AndroidManifest.xml" -Force
 Write-Host "Manifest copied"
+
+# 5b) مصادر ودجت الشاشة الرئيسية
+# مجلد android/ يُعاد توليده في كل بناء، فمصدر الودجت يعيش في setup/widget
+# ويُنسخ هنا. أي تعديل هنا يجب أن يُنسخ إلى codemagic.yaml أيضاً.
+$kotlinDir = "android/app/src/main/kotlin/com/hassan/adhkar_app"
+New-Item -ItemType Directory -Force -Path $kotlinDir | Out-Null
+New-Item -ItemType Directory -Force -Path "android/app/src/main/res/layout" | Out-Null
+New-Item -ItemType Directory -Force -Path "android/app/src/main/res/xml" | Out-Null
+New-Item -ItemType Directory -Force -Path "android/app/src/main/res/drawable" | Out-Null
+Copy-Item "setup/widget/kotlin/AdhkarWidgetProvider.kt" $kotlinDir -Force
+Copy-Item "setup/widget/res/layout/adhkar_widget.xml" "android/app/src/main/res/layout/" -Force
+Copy-Item "setup/widget/res/xml/adhkar_widget_info.xml" "android/app/src/main/res/xml/" -Force
+Copy-Item "setup/widget/res/drawable/widget_background.xml" "android/app/src/main/res/drawable/" -Force
+Write-Host "Widget sources copied"
+
+# 5c) حذف قالب الاختبار الافتراضي الذي يعيد "flutter create" توليده في كل مرة.
+# يشير إلى صنف MyApp غير الموجود (اسم التطبيق AdhkarApp) فيكسر "flutter test".
+if (Test-Path "test/widget_test.dart") {
+    Remove-Item "test/widget_test.dart" -Force
+    Write-Host "Removed regenerated default widget_test.dart"
+}
 Write-Host ""
 Write-Host "Generating app icon and splash screen..."
 flutter pub get
