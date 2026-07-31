@@ -47,10 +47,18 @@ flutter test
 flutter create . --platforms=android --org com.hassan
 Set-ExecutionPolicy -Scope Process Bypass
 .\setup\fix.ps1
-flutter build apk --release
+.\setup\release.ps1
 ```
 
 `fix.ps1` يشغّل `flutter pub get` وتوليد الأيقونة وشاشة البدء تلقائياً.
+
+`release.ps1` يبني ثم ينسخ الناتج إلى **`release/Adhkar-v<الإصدار>.apk`**، والاسم
+يُشتقّ من `pubspec.yaml` وحده. هذا هو المكان المعتمد لكل النسخ الجاهزة للنشر —
+لا تنشر من `build/` مباشرة، فاسم الملف هناك `app-release.apk` بلا رقم إصدار،
+وقد يحمل إصداراً قديماً إن بُني قبل رفع الرقم. `codemagic.yaml` يفعل الشيء نفسه
+في CI ويجمع مخرجاته من `release/`.
+
+ملفات APK مستثناة من Git (٦٠ ميجابايت لكل نسخة) — مكانها GitHub Releases.
 
 ## قائمة إصدار جديد
 

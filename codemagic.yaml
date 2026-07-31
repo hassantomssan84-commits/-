@@ -72,5 +72,12 @@ workflows:
         script: dart run flutter_native_splash:create
       - name: Build release APK
         script: flutter build apk --release
+      # نظير setup/release.ps1 محلياً — نفس التسمية ونفس المجلد
+      - name: Collect APK into release/
+        script: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//' | cut -d'+' -f1)
+          mkdir -p release
+          cp build/app/outputs/flutter-apk/app-release.apk "release/Adhkar-v$VERSION.apk"
+          echo "release/Adhkar-v$VERSION.apk"
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk
+      - release/*.apk

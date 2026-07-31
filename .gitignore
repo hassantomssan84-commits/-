@@ -44,6 +44,11 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# نسخ APK الجاهزة للنشر: تُبنى بـ setup/release.ps1 وتُوزَّع عبر GitHub
+# Releases. ملفات ٦٠ ميجابايت لا مكان لها في تاريخ Git — المجلد نفسه متتبَّع
+# عبر release/.gitkeep حتى يبقى موجوداً.
+/release/*.apk
+
 # مجلد android/ بالكامل مُولَّد — يُعاد إنشاؤه في كل بناء عبر
 # `flutter create . --org com.hassan --platforms=android` ثم تُطبَّق التعديلات
 # من setup/fix.ps1 (محلياً) أو codemagic.yaml (في CI). لا تُتبَّع أي ملفات منه.
